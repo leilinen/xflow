@@ -458,9 +458,11 @@ impl FxTwitterFetcher {
             return Ok(Vec::new());
         }
         let handle = source.value.trim_start_matches('@');
-        // Probe existence so an unknown user fails the same way lookup_user
-        // does for x_web.
-        self.fetch_user(handle).await?;
+        // No profile probe here: the profile endpoint has intermittently
+        // misreported transient upstream failures as 404 "User not found"
+        // (same regression window as FixTweet/FxTwitter#2850), which would
+        // wrongly fail the whole source every cycle. The statuses endpoint
+        // is authoritative for timeline polling.
         let statuses = self
             .fetch_profile_statuses(handle, limit.clamp(1, 100) as usize)
             .await?;
