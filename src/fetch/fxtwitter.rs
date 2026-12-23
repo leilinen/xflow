@@ -127,7 +127,12 @@ impl FxTwitterFetcher {
         handle: &str,
         count: usize,
     ) -> anyhow::Result<Vec<Value>> {
-        let path = format!("/2/profile/{handle}/statuses?count={count}");
+        // with_replies=1 routes the request through the UserTweetsAndReplies
+        // query; the plain timeline endpoint has been returning fleet-wide
+        // HTTP 500 since 2026-12-10 (upstream issue FixTweet/FxTwitter#2850).
+        // xflow never filtered replies from timelines, so the wider result
+        // set matches existing behavior.
+        let path = format!("/2/profile/{handle}/statuses?count={count}&with_replies=1");
         let value = self.get_json(&path).await?;
         Ok(value
             .get("results")
@@ -148,10 +153,11 @@ impl FxTwitterFetcher {
     ) -> anyhow::Result<(Vec<Value>, Option<String>)> {
         let path = match cursor {
             Some(cursor) => format!(
-                "/2/profile/{handle}/statuses?count=100&cursor={}",
+                "/2/profile/{handle}/statuses?count=100&with_replies=1&cursor={}",
                 urlencode(cursor)
             ),
-            None => format!("/2/profile/{handle}/statuses?count=100"),
+            // See fetch_profile_statuses for why with_replies=1 is set.
+            None => format!("/2/profile/{handle}/statuses?count=100&with_replies=1"),
         };
         let value = self.get_json(&path).await?;
         let results = value
