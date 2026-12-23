@@ -893,6 +893,89 @@ async fn x_web_fetcher_rejects_non_account_sources() {
 }
 
 #[tokio::test]
+async fn fxtwitter_fetcher_rejects_non_account_sources_without_network() {
+    let pool = test_pool().await;
+    let mut config = AppConfig::default();
+    config.fetch.fetcher = "fxtwitter".to_string();
+    let source = Source {
+        source_type: SourceType::Search,
+        value: "AI agent".to_string(),
+        label: None,
+        limit: Some(1),
+    };
+    let err = xflow::fetch::fetch_source(&config, &pool, &source)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("supports only account sources"));
+}
+
+#[tokio::test]
+async fn mock_fetcher_rejects_backfill_comments_and_single_tweet() {
+    let pool = test_pool().await;
+
+    let backfill = xflow::fetch::backfill_user(&AppConfig::default(), &pool, "openai", 1, 0, None)
+        .await
+        .unwrap_err();
+    assert!(backfill
+        .to_string()
+        .contains("mock fetcher does not support"));
+
+    let comments = xflow::fetch::fetch_tweet_comments(&AppConfig::default(), &pool, "100", 5)
+        .await
+        .unwrap_err();
+    assert!(comments
+        .to_string()
+        .contains("mock fetcher does not support"));
+
+    let single = xflow::fetch::fetch_single_tweet(&AppConfig::default(), &pool, "100")
+        .await
+        .unwrap_err();
+    assert!(single.to_string().contains("mock fetcher does not support"));
+}
+
+#[tokio::test]
+async fn unknown_fetcher_is_rejected_with_supported_names() {
+    let pool = test_pool().await;
+    let mut config = AppConfig::default();
+    config.fetch.fetcher = "mist".to_string();
+    let source = Source {
+        source_type: SourceType::Account,
+        value: "openai".to_string(),
+        label: None,
+        limit: Some(1),
+    };
+    let err = xflow::fetch::fetch_source(&config, &pool, &source)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("unsupported fetcher 'mist'"));
+    assert!(err.to_string().contains("'mock', 'x_web' and 'fxtwitter'"));
+}
+
+#[tokio::test]
+async fn fxtwitter_single_tweet_rejects_oversized_id_without_network() {
+    let pool = test_pool().await;
+    let mut config = AppConfig::default();
+    config.fetch.fetcher = "fxtwitter".to_string();
+    // 21 digits exceeds the 20-digit cap; fails before any HTTP request.
+    let err = xflow::fetch::fetch_single_tweet(&config, &pool, "123456789012345678901")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("1-20 digit"));
+}
+
+#[tokio::test]
+async fn fxtwitter_single_tweet_rejects_single_digit_id() {
+    let pool = test_pool().await;
+    let mut config = AppConfig::default();
+    config.fetch.fetcher = "fxtwitter".to_string();
+    // FxTwitter requires 2-20 digit snowflakes.
+    let err = xflow::fetch::fetch_single_tweet(&config, &pool, "5")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("2-20 digit"));
+}
+
+#[tokio::test]
 async fn rss_generation_contains_items() {
     let pool = test_pool().await;
     storage::upsert_tweet(

@@ -134,19 +134,20 @@ impl ShareTweetStore for PgShareTweetStore {
     }
 }
 
-/// Real X web fetcher source.
-pub struct XWebShareSource {
+/// Source that dispatches through `fetch::fetch_single_tweet`, honoring the
+/// configured fetcher (x_web or fxtwitter).
+pub struct ConfiguredShareSource {
     config: AppConfig,
     pool: PgPool,
 }
 
-impl XWebShareSource {
+impl ConfiguredShareSource {
     pub fn new(config: AppConfig, pool: PgPool) -> Self {
         Self { config, pool }
     }
 }
 
-impl ShareTweetSource for XWebShareSource {
+impl ShareTweetSource for ConfiguredShareSource {
     fn fetch_single_tweet<'a>(
         &'a self,
         tweet_id: &'a str,
@@ -410,7 +411,7 @@ pub(crate) fn build_share_pipeline(
         TelegramChannel::from_config(&config.telegram, &config.comments, &config.translation)?;
     Ok(Arc::new(SharePipeline::new(
         Arc::new(PgShareTweetStore::new(pool.clone())),
-        Arc::new(XWebShareSource::new(config.clone(), pool.clone())),
+        Arc::new(ConfiguredShareSource::new(config.clone(), pool.clone())),
         Arc::new(TelegramShareCardSender::new(channel)),
     )))
 }

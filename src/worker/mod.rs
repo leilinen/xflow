@@ -140,7 +140,11 @@ pub async fn run_forever(config: AppConfig, pool: PgPool) -> anyhow::Result<()> 
             }
         }
 
-        warn_stale_tokens(&pool).await;
+        // Imported tokens only matter to the x_web fetcher; warning about
+        // stale tokens under fxtwitter would nag about unused accounts.
+        if config.fetch.fetcher == "x_web" {
+            warn_stale_tokens(&pool).await;
+        }
 
         tracing::info!(
             current_interval,

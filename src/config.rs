@@ -49,6 +49,33 @@ pub struct FetchConfig {
     pub command_timeout_seconds: u64,
     #[serde(default = "default_max_delivery_retries")]
     pub max_delivery_retries: i64,
+    #[serde(default)]
+    pub fxtwitter: FxTwitterConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FxTwitterConfig {
+    #[serde(default = "default_fxtwitter_base_url")]
+    pub base_url: String,
+    #[serde(default = "default_fxtwitter_timeout_seconds")]
+    pub timeout_seconds: u64,
+}
+
+impl Default for FxTwitterConfig {
+    fn default() -> Self {
+        Self {
+            base_url: default_fxtwitter_base_url(),
+            timeout_seconds: default_fxtwitter_timeout_seconds(),
+        }
+    }
+}
+
+fn default_fxtwitter_base_url() -> String {
+    "https://api.fxtwitter.com".to_string()
+}
+
+fn default_fxtwitter_timeout_seconds() -> u64 {
+    15
 }
 
 impl Default for FetchConfig {
@@ -62,6 +89,7 @@ impl Default for FetchConfig {
             source_delay_max_seconds: 0,
             command_timeout_seconds: 300,
             max_delivery_retries: 3,
+            fxtwitter: FxTwitterConfig::default(),
         }
     }
 }

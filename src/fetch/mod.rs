@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod fxtwitter;
 pub mod media;
 
 use crate::config::AppConfig;
@@ -31,26 +32,35 @@ pub async fn backfill_user(
     page_delay: u64,
     since: Option<chrono::Duration>,
 ) -> anyhow::Result<BackfillResult> {
-    let fetcher = XWebFetcher::new(config, pool).await?;
-    let username = username.trim_start_matches('@');
-    let user = fetcher.lookup_user(username).await?;
-    let source = Source {
-        source_type: SourceType::Account,
-        value: username.to_string(),
-        label: None,
-        limit: None,
-    };
-    let cutoff = since.map(|d| Utc::now() - d);
-    let (tweets, pages) = fetcher
-        .fetch_user_tweets_paginated(&source, &user, max_pages, page_delay, cutoff)
-        .await?;
-    let summary = storage::upsert_tweets(pool, &tweets).await?;
-    Ok(BackfillResult {
-        total: summary.total,
-        new: summary.new,
-        duplicate: summary.duplicate,
-        pages,
-    })
+    match config.fetch.fetcher.as_str() {
+        "x_web" => {
+            let fetcher = XWebFetcher::new(config, pool).await?;
+            let username = username.trim_start_matches('@');
+            let user = fetcher.lookup_user(username).await?;
+            let source = Source {
+                source_type: SourceType::Account,
+                value: username.to_string(),
+                label: None,
+                limit: None,
+            };
+            let cutoff = since.map(|d| Utc::now() - d);
+            let (tweets, pages) = fetcher
+                .fetch_user_tweets_paginated(&source, &user, max_pages, page_delay, cutoff)
+                .await?;
+            let summary = storage::upsert_tweets(pool, &tweets).await?;
+            Ok(BackfillResult {
+                total: summary.total,
+                new: summary.new,
+                duplicate: summary.duplicate,
+                pages,
+            })
+        }
+        "fxtwitter" => {
+            fxtwitter::backfill_user(config, pool, username, max_pages, page_delay, since).await
+        }
+        "mock" => anyhow::bail!("mock fetcher does not support backfill"),
+        other => anyhow::bail!("unsupported fetcher '{other}'"),
+    }
 }
 
 pub async fn fetch_source(
@@ -66,16 +76,22 @@ pub async fn fetch_source(
                 .fetch_source(source)
                 .await
         }
+        "fxtwitter" => fxtwitter::fetch_source(config, pool, source).await,
         other => anyhow::bail!(
-            "unsupported fetcher '{other}'; supported fetchers are 'mock' and 'x_web'"
+            "unsupported fetcher '{other}'; supported fetchers are 'mock', 'x_web' and 'fxtwitter'"
         ),
     }
 }
 
 pub async fn validate_account(config: &AppConfig, pool: &PgPool, username: &str) -> bool {
-    match XWebFetcher::new(config, pool).await {
-        Ok(fetcher) => fetcher.lookup_user(username).await.is_ok(),
-        Err(_) => false,
+    match config.fetch.fetcher.as_str() {
+        "x_web" => match XWebFetcher::new(config, pool).await {
+            Ok(fetcher) => fetcher.lookup_user(username).await.is_ok(),
+            Err(_) => false,
+        },
+        "fxtwitter" => fxtwitter::validate_account(config, pool, username).await,
+        // Only mock remains; it cannot reach X.
+        _ => false,
     }
 }
 
@@ -85,26 +101,40 @@ pub async fn fetch_tweet_comments(
     tweet_id: &str,
     max_comments: usize,
 ) -> anyhow::Result<Vec<TweetComment>> {
-    let fetcher = XWebFetcher::new(config, pool).await?;
-    let spam_keywords = storage::list_spam_keywords(pool).await?;
-    fetcher
-        .fetch_comments(tweet_id, max_comments, &spam_keywords)
-        .await
+    match config.fetch.fetcher.as_str() {
+        "x_web" => {
+            let fetcher = XWebFetcher::new(config, pool).await?;
+            let spam_keywords = storage::list_spam_keywords(pool).await?;
+            fetcher
+                .fetch_comments(tweet_id, max_comments, &spam_keywords)
+                .await
+        }
+        "fxtwitter" => fxtwitter::fetch_tweet_comments(config, pool, tweet_id, max_comments).await,
+        "mock" => anyhow::bail!("mock fetcher does not support comment fetching"),
+        other => anyhow::bail!("unsupported fetcher '{other}'"),
+    }
 }
 
-/// Fetch one tweet by id through TweetDetail.
+/// Fetch one tweet by id.
 ///
-/// TweetDetail contains the focal tweet alongside replies and may contain
-/// quoted tweets. The focal result is selected by its exact id rather than by
-/// response order.
+/// x_web resolves the focal result inside a TweetDetail response by its
+/// exact id rather than by response order; fxtwitter reads /2/status/{id}
+/// directly.
 pub async fn fetch_single_tweet(
     config: &AppConfig,
     pool: &PgPool,
     tweet_id: &str,
 ) -> anyhow::Result<Tweet> {
-    validate_tweet_id(tweet_id)?;
-    let fetcher = XWebFetcher::new(config, pool).await?;
-    fetcher.fetch_single_tweet(tweet_id).await
+    match config.fetch.fetcher.as_str() {
+        "x_web" => {
+            validate_tweet_id(tweet_id)?;
+            let fetcher = XWebFetcher::new(config, pool).await?;
+            fetcher.fetch_single_tweet(tweet_id).await
+        }
+        "fxtwitter" => fxtwitter::fetch_single_tweet(config, pool, tweet_id).await,
+        "mock" => anyhow::bail!("mock fetcher does not support single tweet fetching"),
+        other => anyhow::bail!("unsupported fetcher '{other}'"),
+    }
 }
 
 pub async fn verify_auth(
@@ -635,6 +665,16 @@ fn validate_tweet_id(tweet_id: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// FxTwitter requires a numeric snowflake of 2 to 20 digits; single-digit
+/// ids are rejected by the API itself.
+pub(crate) fn validate_fxtwitter_tweet_id(tweet_id: &str) -> anyhow::Result<()> {
+    validate_tweet_id(tweet_id)?;
+    if tweet_id.len() < 2 {
+        anyhow::bail!("tweet id must be a 2-20 digit unsigned integer for the fxtwitter fetcher");
+    }
+    Ok(())
+}
+
 fn parse_i64_header(headers: &header::HeaderMap, name: &str) -> Option<i64> {
     headers
         .get(name)
@@ -879,7 +919,7 @@ fn note_tweet_text(tweet: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-fn parse_x_datetime(value: &str) -> Option<DateTime<Utc>> {
+pub(crate) fn parse_x_datetime(value: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_str(value, "%a %b %d %H:%M:%S %z %Y")
         .ok()
         .map(|dt| dt.with_timezone(&Utc))
@@ -1053,7 +1093,7 @@ fn parse_comment_result(result: &Value, focal_tweet_id: &str) -> Option<TweetCom
     })
 }
 
-fn is_spam(text: &str, lower_keywords: &[String]) -> bool {
+pub(crate) fn is_spam(text: &str, lower_keywords: &[String]) -> bool {
     if lower_keywords.is_empty() {
         return false;
     }
@@ -1064,7 +1104,8 @@ fn is_spam(text: &str, lower_keywords: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        collect_tweets, parse_focal_tweet, parse_user, random_user_agent, validate_tweet_id, XUser,
+        collect_tweets, parse_focal_tweet, parse_user, random_user_agent,
+        validate_fxtwitter_tweet_id, validate_tweet_id, XUser,
     };
     use crate::fetch::media::{extract_media, extract_reply_context, TweetMedium};
     use crate::models::{Source, SourceType};
@@ -1207,6 +1248,12 @@ mod tests {
         assert!(validate_tweet_id("１２３").is_err());
         assert!(validate_tweet_id("18446744073709551616").is_err());
         assert!(validate_tweet_id("12345678901234567890").is_ok());
+    }
+
+    #[test]
+    fn x_web_tweet_id_allows_single_digit_but_fxtwitter_does_not() {
+        assert!(validate_tweet_id("5").is_ok());
+        assert!(validate_fxtwitter_tweet_id("5").is_err());
     }
 
     #[test]

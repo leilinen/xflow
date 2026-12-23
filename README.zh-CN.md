@@ -2,14 +2,15 @@
 
 [English README](README.md)
 
-xFlow 是一个自托管的 Rust 服务，用于抓取 X/Twitter 内容，缓存到 PostgreSQL，并通过 RSS/JSON 和 Telegram 输出。支持多账号轮换、自适应频率控制、规则分析和 Telegram 机器人交互。
+xFlow 是一个自托管的 Rust 服务，用于抓取 X/Twitter 内容，缓存到 PostgreSQL，并通过 RSS/JSON 和 Telegram 输出。支持免登录抓取（fxtwitter）、多账号轮换（x_web）、自适应频率控制、规则分析和 Telegram 机器人交互。
 
 ```text
-X 数据源 -> Fetcher（多账号轮换、自适应退避） -> PostgreSQL 缓存/去重 -> Agent -> RSS/JSON/Telegram Bot
+X 数据源 -> Fetcher（fxtwitter 免登录 / x_web 多账号轮换） -> PostgreSQL 缓存/去重 -> Agent -> RSS/JSON/Telegram Bot
 ```
 
 ## 功能特性
 
+- **免登录抓取（推荐）** — 通过 [FxTwitter/FxEmbed](https://github.com/FixTweet/FxTwitter) 公开 JSON API 抓取，不需要任何 X 账号；自托管实例只需改 `base_url`
 - **X Web 抓取** — 通过 X Web API 抓取真实账号时间线，使用浏览器兼容的请求头
 - **多账号轮换** — 自动轮换 auth 账号，跳过被限制/拒绝的账号
 - **自适应频率控制** — 失败自动退避，成功逐步恢复，请求随机化（UA 池、抖动）
@@ -30,7 +31,8 @@ cp .env.example .env
 # 编辑 .env：填入 TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID
 docker compose up --build -d
 
-# 导入 X auth token（首次运行）
+# 自带的 config.docker.yaml 使用 fxtwitter 抓取，无需 X 账号。
+# 如需导入账号抓取，改 fetcher 为 x_web 后执行：
 source .env
 cargo build --release
 ./target/release/xflow init --config config.docker.yaml
@@ -45,10 +47,15 @@ cargo build --release
 ```bash
 cargo build --release
 ./target/release/xflow init
-./target/release/xflow auth import --label main --auth-token TOKEN --ct0 CT0
-# 编辑 config.yaml：设置 fetcher: x_web
+# 编辑 config.yaml：设置 fetcher: fxtwitter（免登录）或 x_web（需导入账号）
 ./target/release/xflow serve    # API 服务器（端口 8000）
 ./target/release/xflow worker   # 抓取 + Telegram 推送循环
+```
+
+使用 `x_web` 时需要先导入 auth：
+
+```bash
+./target/release/xflow auth import --label main --auth-token TOKEN --ct0 CT0
 ```
 
 ## 配置
@@ -64,9 +71,10 @@ storage:
 fetch:
   interval_seconds: 900
   default_limit: 5
-  fetcher: mock          # 改为 "x_web" 抓取真实数据
-  source_delay_min_seconds: 60
-  source_delay_max_seconds: 120
+  fetcher: mock          # 改为 "fxtwitter" 免登录抓取，或 "x_web" 用导入账号抓取
+  fxtwitter:
+    base_url: https://api.fxtwitter.com
+    timeout_seconds: 15
 telegram:
   enabled: true
   bot_token_env: TELEGRAM_BOT_TOKEN
@@ -128,6 +136,8 @@ Bot 通过长轮询接收和处理命令：
 
 ## X Auth Token
 
+只有 `x_web` 抓取器需要 X 账号；`fxtwitter` 抓取器完全不需要本节内容。
+
 ### 手动获取 Cookie
 
 1. 在浏览器登录 `https://x.com`
@@ -160,10 +170,11 @@ http://127.0.0.1:8000/health               # 健康检查
 
 ## 风控策略
 
-- **账号轮换** — 按 `last_used_at` 轮换，自动跳过被限制/拒绝的账号
+- **免登录优先** — `fxtwitter` 抓取不使用任何 X 账号，天然无账号风控；公共实例有每 IP 限流和边缘缓存延迟，可用自托管 FxTwitter 实例缓解
+- **账号轮换** — 按 `last_used_at` 轮换，自动跳过被限制/拒绝的账号（仅 x_web）
 - **自适应间隔** — 失败退避（最高 ×8），成功逐步恢复
-- **请求随机化** — 随机 User-Agent 池，随机 source 间隔
-- **Token 新鲜度** — Token 超过 7 天未更新时发出警告
+- **请求随机化** — 随机 User-Agent 池，随机 source 间隔（仅 x_web）
+- **Token 新鲜度** — Token 超过 7 天未更新时发出警告（仅 x_web）
 - **HTTP 超时** — 30 秒超时防止请求挂起
 
 ## CLI 命令

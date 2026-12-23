@@ -6,10 +6,11 @@ storage:
 fetch:
   interval_seconds: 900
   default_limit: 5
-  fetcher: x_web
+  fetcher: fxtwitter
   rate_limit_safety_margin: 10
-  source_delay_min_seconds: 60
-  source_delay_max_seconds: 120
+  fxtwitter:
+    base_url: https://api.fxtwitter.com
+    timeout_seconds: 15
 telegram:
   enabled: true
   bot_token_env: TELEGRAM_BOT_TOKEN

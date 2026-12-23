@@ -8,7 +8,7 @@ xFlow turns selected X/Twitter accounts into a private, queryable feed pipeline.
 
 ```text
 X accounts
-   -> x_web fetcher with auth rotation and backoff
+   -> fxtwitter fetcher (no account) or x_web fetcher with auth rotation
    -> PostgreSQL cache, dedupe, fetch state, delivery state
    -> RSS / JSON / Telegram
 ```
@@ -38,9 +38,11 @@ It is not a hosted SaaS, a scraping farm, or a public API proxy. It is a small R
 
 ### 1. Fetch
 
-The production fetcher, `x_web`, uses browser-compatible X Web API requests with imported `auth_token` and `ct0` cookies. It currently supports account timelines. Use the CLI `backfill` command to fetch all historical tweets from an account via cursor-based pagination.
+Three fetchers are available; switch with `fetch.fetcher` in `config.yaml`:
 
-The mock fetcher is useful for local setup and tests because it does not call X.
+- **`fxtwitter` (recommended)** — uses the public [FxTwitter/FxEmbed](https://github.com/FixTweet/FxTwitter) JSON API. No X account, cookies, or token import required. Supports account timelines, backfill, single tweets, and comments. Self-hosted FxTwitter instances work by pointing `fetch.fxtwitter.base_url` at your deployment. Note the public instance applies per-IP rate limits and serves tweets through an edge cache, so brand-new posts may take a few minutes to appear.
+- **`x_web`** — browser-compatible X Web API requests with imported `auth_token` and `ct0` cookies, rotating across imported accounts. Higher data fidelity, but the imported accounts carry rate-limit and restriction risk. Currently supports account timelines; use the CLI `backfill` command to fetch all historical tweets from an account via cursor-based pagination.
+- **`mock`** — local sample data for setup and tests; does not call X.
 
 ### 2. Store
 
@@ -72,7 +74,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Import one X auth account into the Docker database:
+The bundled `config.docker.yaml` uses the `fxtwitter` fetcher, which needs no X account. To fetch with imported accounts instead, set `fetcher: x_web` and import one X auth account into the Docker database:
 
 ```bash
 cargo build --release
@@ -103,22 +105,27 @@ Edit `config.yaml` and switch the fetcher to real X data:
 
 ```yaml
 fetch:
-  fetcher: x_web
+  fetcher: fxtwitter
 ```
 
-Import auth and start services:
+Then start the services — no X account needed:
+
+```bash
+./target/release/xflow serve
+./target/release/xflow worker
+```
+
+To fetch with imported X accounts instead, set `fetcher: x_web` and import auth:
 
 ```bash
 ./target/release/xflow auth import --label main --auth-token YOUR_AUTH_TOKEN --ct0 YOUR_CT0
-./target/release/xflow serve
-./target/release/xflow worker
 ```
 
 Use two terminals for `serve` and `worker`, or run them as separate services in production.
 
 ## X Auth
 
-The `x_web` fetcher requires cookies from a browser session that is already logged in to X.
+Only the `x_web` fetcher needs an X account: it requires cookies from a browser session that is already logged in to X. The `fxtwitter` fetcher needs none of this.
 
 1. Open `https://x.com` in your browser.
 2. Open developer tools.
@@ -164,10 +171,11 @@ storage:
 fetch:
   interval_seconds: 900
   default_limit: 5
-  fetcher: x_web
+  fetcher: fxtwitter
   rate_limit_safety_margin: 10
-  source_delay_min_seconds: 60
-  source_delay_max_seconds: 120
+  fxtwitter:
+    base_url: https://api.fxtwitter.com
+    timeout_seconds: 15
 
 telegram:
   enabled: true
@@ -183,8 +191,9 @@ comments:
 
 Notes:
 
+- `fetcher: fxtwitter` needs no X account; `fetch.fxtwitter.base_url` can point at a self-hosted FxTwitter instance.
 - `fetcher: mock` generates local sample data and does not require X auth.
-- `fetcher: x_web` currently fetches account sources only.
+- `fetcher: x_web` imports browser cookies and currently fetches account sources only; `source_delay_min_seconds`/`source_delay_max_seconds` apply to it alone.
 - `telegram.enabled: true` requires `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in the environment.
 - `database_url` is a standard PostgreSQL connection string, e.g. `postgres://user:password@host:5432/dbname`.
 

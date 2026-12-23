@@ -1,0 +1,480 @@
+{
+  "_fixture_note": "synthetic redacted structural sample",
+  "code": 200,
+  "cursor": {
+    "top": "TOPCURSOR",
+    "bottom": "BOTTOMCURSOR"
+  },
+  "results": [
+    {
+      "type": "status",
+      "id": "2000000000000000001",
+      "url": "https://x.com/fixture_author/status/2000000000000000001",
+      "text": "plain fixture tweet https://t.co/def456",
+      "raw_text": {
+        "text": "plain fixture tweet https://t.co/def456",
+        "display_text_range": [
+          0,
+          39
+        ],
+        "facets": [
+          {
+            "type": "url",
+            "indices": [
+              21,
+              39
+            ],
+            "original": "https://t.co/def456",
+            "replacement": "https://example.com/article",
+            "display": "example.com/article"
+          }
+        ]
+      },
+      "author": {
+        "type": "user",
+        "screen_name": "fixture_author",
+        "id": "1001",
+        "name": "Fixture Author",
+        "url": "https://x.com/fixture_author",
+        "avatar_url": "https://pbs.twimg.com/profile_images/1001/avatar_normal.jpg"
+      },
+      "reposted_by": null,
+      "replying_to": null,
+      "quotes": 0,
+      "quote": null,
+      "media": null,
+      "created_at": "Sun Dec 20 10:00:00 +0000 2026",
+      "created_timestamp": 1797760800,
+      "lang": "en",
+      "likes": 10,
+      "reposts": 2,
+      "replies": 1,
+      "views": 100,
+      "bookmarks": 0,
+      "is_note_tweet": false,
+      "possibly_sensitive": false,
+      "embed_card": "tweet",
+      "provider": "fxtwitter"
+    },
+    {
+      "type": "status",
+      "id": "2000000000000000002",
+      "url": "https://x.com/fixture_author/status/2000000000000000002",
+      "text": "photo fixture tweet",
+      "raw_text": {
+        "text": "photo fixture tweet",
+        "facets": []
+      },
+      "author": {
+        "type": "user",
+        "screen_name": "fixture_author",
+        "id": "1001",
+        "name": "Fixture Author",
+        "url": "https://x.com/fixture_author",
+        "avatar_url": "https://pbs.twimg.com/profile_images/1001/avatar_normal.jpg"
+      },
+      "reposted_by": null,
+      "replying_to": null,
+      "quotes": 0,
+      "quote": null,
+      "media": {
+        "all": [
+          {
+            "type": "photo",
+            "id": "2000000000000000100",
+            "url": "https://pbs.twimg.com/media/fixture1.jpg",
+            "width": 1200,
+            "height": 800,
+            "altText": "fixture alt"
+          }
+        ],
+        "photos": [
+          {
+            "type": "photo",
+            "id": "2000000000000000100",
+            "url": "https://pbs.twimg.com/media/fixture1.jpg",
+            "width": 1200,
+            "height": 800,
+            "altText": "fixture alt"
+          }
+        ]
+      },
+      "created_at": "Sun Dec 20 11:00:00 +0000 2026",
+      "created_timestamp": 1797764400,
+      "lang": "en",
+      "likes": 5,
+      "reposts": 1,
+      "replies": 0,
+      "views": 50,
+      "bookmarks": 0,
+      "is_note_tweet": false,
+      "possibly_sensitive": false,
+      "embed_card": "summary_large_image",
+      "provider": "fxtwitter"
+    },
+    {
+      "type": "status",
+      "id": "2000000000000000003",
+      "url": "https://x.com/fixture_author/status/2000000000000000003",
+      "text": "video fixture tweet",
+      "raw_text": {
+        "text": "video fixture tweet",
+        "facets": []
+      },
+      "author": {
+        "type": "user",
+        "screen_name": "fixture_author",
+        "id": "1001",
+        "name": "Fixture Author",
+        "url": "https://x.com/fixture_author",
+        "avatar_url": "https://pbs.twimg.com/profile_images/1001/avatar_normal.jpg"
+      },
+      "reposted_by": null,
+      "replying_to": null,
+      "quotes": 0,
+      "quote": null,
+      "media": {
+        "all": [
+          {
+            "type": "video",
+            "id": "2000000000000000200",
+            "url": "https://video.twimg.com/amplify_video/2000000000000000200/vid/avc1/640x360/fixture-high.mp4",
+            "thumbnail_url": "https://pbs.twimg.com/amplify_video_thumb/2000000000000000200/img/fixture.jpg",
+            "duration": 30.5,
+            "width": 640,
+            "height": 360,
+            "format": "video/mp4",
+            "formats": [
+              {
+                "url": "https://video.twimg.com/amplify_video/2000000000000000200/pl/fixture.m3u8",
+                "container": "m3u8",
+                "codec": "h264"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2000000000000000200/vid/avc1/480x270/fixture-low.mp4",
+                "bitrate": 256000,
+                "container": "mp4",
+                "codec": "h264"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2000000000000000200/vid/avc1/640x360/fixture-high.mp4",
+                "bitrate": 832000,
+                "container": "mp4",
+                "codec": "h264"
+              }
+            ],
+            "publisher": null
+          }
+        ],
+        "videos": [
+          {
+            "type": "video",
+            "id": "2000000000000000200",
+            "url": "https://video.twimg.com/amplify_video/2000000000000000200/vid/avc1/640x360/fixture-high.mp4",
+            "thumbnail_url": "https://pbs.twimg.com/amplify_video_thumb/2000000000000000200/img/fixture.jpg",
+            "duration": 30.5,
+            "width": 640,
+            "height": 360,
+            "format": "video/mp4",
+            "formats": [
+              {
+                "url": "https://video.twimg.com/amplify_video/2000000000000000200/pl/fixture.m3u8",
+                "container": "m3u8",
+                "codec": "h264"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2000000000000000200/vid/avc1/480x270/fixture-low.mp4",
+                "bitrate": 256000,
+                "container": "mp4",
+                "codec": "h264"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2000000000000000200/vid/avc1/640x360/fixture-high.mp4",
+                "bitrate": 832000,
+                "container": "mp4",
+                "codec": "h264"
+              }
+            ],
+            "publisher": null
+          }
+        ]
+      },
+      "created_at": "Sun Dec 20 12:00:00 +0000 2026",
+      "created_timestamp": 1797768000,
+      "lang": "en",
+      "likes": 20,
+      "reposts": 4,
+      "replies": 3,
+      "views": 200,
+      "bookmarks": 0,
+      "is_note_tweet": false,
+      "possibly_sensitive": false,
+      "embed_card": "player",
+      "provider": "fxtwitter"
+    },
+    {
+      "type": "status",
+      "id": "2000000000000000004",
+      "url": "https://x.com/fixture_author/status/2000000000000000004",
+      "text": "repost fixture text",
+      "raw_text": {
+        "text": "repost fixture text",
+        "facets": []
+      },
+      "author": {
+        "type": "user",
+        "screen_name": "fixture_original",
+        "id": "2002",
+        "name": "Fixture Original",
+        "url": "https://x.com/fixture_original",
+        "avatar_url": "https://pbs.twimg.com/profile_images/2002/avatar_normal.jpg"
+      },
+      "reposted_by": {
+        "type": "user",
+        "screen_name": "fixture_author",
+        "id": "1001",
+        "name": "Fixture Author",
+        "url": "https://x.com/fixture_author",
+        "avatar_url": "https://pbs.twimg.com/profile_images/1001/avatar_normal.jpg"
+      },
+      "replying_to": null,
+      "quotes": 0,
+      "quote": null,
+      "media": null,
+      "created_at": "Sun Dec 20 13:00:00 +0000 2026",
+      "created_timestamp": 1797771600,
+      "lang": "en",
+      "likes": 3,
+      "reposts": 8,
+      "replies": 0,
+      "views": 30,
+      "bookmarks": 0,
+      "is_note_tweet": false,
+      "possibly_sensitive": false,
+      "embed_card": "tweet",
+      "provider": "fxtwitter"
+    },
+    {
+      "type": "status",
+      "id": "2000000000000000005",
+      "url": "https://x.com/fixture_author/status/2000000000000000005",
+      "text": "@fixture_other replying fixture",
+      "raw_text": {
+        "text": "@fixture_other replying fixture",
+        "facets": []
+      },
+      "author": {
+        "type": "user",
+        "screen_name": "fixture_author",
+        "id": "1001",
+        "name": "Fixture Author",
+        "url": "https://x.com/fixture_author",
+        "avatar_url": "https://pbs.twimg.com/profile_images/1001/avatar_normal.jpg"
+      },
+      "reposted_by": null,
+      "replying_to": {
+        "screen_name": "fixture_other",
+        "status": "2000000000000000050",
+        "url": "https://x.com/fixture_other/status/2000000000000000050",
+        "profile_url": "https://x.com/fixture_other"
+      },
+      "quotes": 0,
+      "quote": null,
+      "media": null,
+      "created_at": "Sun Dec 20 14:00:00 +0000 2026",
+      "created_timestamp": 1797775200,
+      "lang": "en",
+      "likes": 1,
+      "reposts": 0,
+      "replies": 0,
+      "views": 10,
+      "bookmarks": 0,
+      "is_note_tweet": false,
+      "possibly_sensitive": false,
+      "embed_card": "tweet",
+      "provider": "fxtwitter"
+    },
+    {
+      "type": "status",
+      "id": "2000000000000000006",
+      "url": "https://x.com/fixture_author/status/2000000000000000006",
+      "text": "quote fixture body",
+      "raw_text": {
+        "text": "quote fixture body",
+        "facets": []
+      },
+      "author": {
+        "type": "user",
+        "screen_name": "fixture_author",
+        "id": "1001",
+        "name": "Fixture Author",
+        "url": "https://x.com/fixture_author",
+        "avatar_url": "https://pbs.twimg.com/profile_images/1001/avatar_normal.jpg"
+      },
+      "reposted_by": null,
+      "replying_to": null,
+      "quotes": 1,
+      "quote": {
+        "type": "status",
+        "id": "2000000000000000060",
+        "url": "https://x.com/fixture_quoted/status/2000000000000000060",
+        "text": "quoted fixture tweet body",
+        "raw_text": {
+          "text": "quoted fixture tweet body",
+          "facets": []
+        },
+        "author": {
+          "type": "user",
+          "screen_name": "fixture_quoted",
+          "id": "3003",
+          "name": "Fixture Quoted",
+          "url": "https://x.com/fixture_quoted",
+          "avatar_url": "https://pbs.twimg.com/profile_images/3003/avatar_normal.jpg"
+        },
+        "reposted_by": null,
+        "replying_to": null,
+        "quotes": 0,
+        "quote": null,
+        "media": null,
+        "created_at": "Sun Dec 20 09:00:00 +0000 2026",
+        "created_timestamp": 1797757200,
+        "lang": "en",
+        "likes": 7,
+        "reposts": 2,
+        "replies": 1,
+        "views": 70,
+        "bookmarks": 0,
+        "is_note_tweet": false,
+        "possibly_sensitive": false,
+        "embed_card": "tweet",
+        "provider": "fxtwitter"
+      },
+      "media": null,
+      "created_at": "Sun Dec 20 15:00:00 +0000 2026",
+      "created_timestamp": 1797778800,
+      "lang": "en",
+      "likes": 4,
+      "reposts": 1,
+      "replies": 2,
+      "views": 40,
+      "bookmarks": 0,
+      "is_note_tweet": false,
+      "possibly_sensitive": false,
+      "embed_card": "tweet",
+      "provider": "fxtwitter"
+    },
+    {
+      "type": "status",
+      "id": "2000000000000000007",
+      "url": "https://x.com/fixture_author/status/2000000000000000007",
+      "text": "long fixture tweet text with expanded content beyond 280 characters that the shortened variant would truncate, so consumers must prefer the full text field over raw_text when they differ in length",
+      "raw_text": {
+        "text": "long fixture tweet text with expanded content beyond 280 characters that the shortened variant would trunca…",
+        "facets": []
+      },
+      "author": {
+        "type": "user",
+        "screen_name": "fixture_author",
+        "id": "1001",
+        "name": "Fixture Author",
+        "url": "https://x.com/fixture_author",
+        "avatar_url": "https://pbs.twimg.com/profile_images/1001/avatar_normal.jpg"
+      },
+      "reposted_by": null,
+      "replying_to": null,
+      "quotes": 0,
+      "quote": null,
+      "media": null,
+      "created_at": "Sun Dec 20 16:00:00 +0000 2026",
+      "created_timestamp": 1797782400,
+      "lang": "en",
+      "likes": 2,
+      "reposts": 0,
+      "replies": 0,
+      "views": 20,
+      "bookmarks": 0,
+      "is_note_tweet": true,
+      "possibly_sensitive": false,
+      "embed_card": "tweet",
+      "provider": "fxtwitter"
+    },
+    {
+      "type": "status",
+      "id": "2000000000000000008",
+      "url": "https://x.com/fixture_author/status/2000000000000000008",
+      "text": "gif fixture tweet",
+      "raw_text": {
+        "text": "gif fixture tweet",
+        "facets": []
+      },
+      "author": {
+        "type": "user",
+        "screen_name": "fixture_author",
+        "id": "1001",
+        "name": "Fixture Author",
+        "url": "https://x.com/fixture_author",
+        "avatar_url": "https://pbs.twimg.com/profile_images/1001/avatar_normal.jpg"
+      },
+      "reposted_by": null,
+      "replying_to": null,
+      "quotes": 0,
+      "quote": null,
+      "media": {
+        "all": [
+          {
+            "type": "gif",
+            "id": "2000000000000000300",
+            "url": "https://video.twimg.com/tweet_video/fixture.mp4",
+            "thumbnail_url": "https://pbs.twimg.com/tweet_video_thumb/fixture.jpg",
+            "duration": 0,
+            "width": 450,
+            "height": 450,
+            "format": "video/mp4",
+            "formats": [
+              {
+                "url": "https://video.twimg.com/tweet_video/fixture.mp4",
+                "bitrate": 0,
+                "container": "mp4",
+                "codec": "h264"
+              }
+            ],
+            "publisher": null
+          }
+        ],
+        "videos": [
+          {
+            "type": "gif",
+            "id": "2000000000000000300",
+            "url": "https://video.twimg.com/tweet_video/fixture.mp4",
+            "thumbnail_url": "https://pbs.twimg.com/tweet_video_thumb/fixture.jpg",
+            "duration": 0,
+            "width": 450,
+            "height": 450,
+            "format": "video/mp4",
+            "formats": [
+              {
+                "url": "https://video.twimg.com/tweet_video/fixture.mp4",
+                "bitrate": 0,
+                "container": "mp4",
+                "codec": "h264"
+              }
+            ],
+            "publisher": null
+          }
+        ]
+      },
+      "created_at": "Sun Dec 20 17:00:00 +0000 2026",
+      "created_timestamp": 1797786000,
+      "lang": "en",
+      "likes": 6,
+      "reposts": 1,
+      "replies": 0,
+      "views": 60,
+      "bookmarks": 0,
+      "is_note_tweet": false,
+      "possibly_sensitive": false,
+      "embed_card": "tweet",
+      "provider": "fxtwitter"
+    }
+  ]
+}

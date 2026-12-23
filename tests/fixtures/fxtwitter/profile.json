@@ -1,0 +1,44 @@
+{
+  "_fixture_note": "synthetic redacted structural sample",
+  "code": 200,
+  "message": "OK",
+  "user": {
+    "type": "user",
+    "screen_name": "fixture_author",
+    "id": "1001",
+    "name": "Fixture Author",
+    "url": "https://x.com/fixture_author",
+    "description": "fixture bio https://t.co/abc123",
+    "location": "",
+    "followers": 1000,
+    "following": 10,
+    "statuses": 100,
+    "media_count": 5,
+    "likes": 1,
+    "protected": false,
+    "verification": {
+      "verified": false,
+      "type": "none",
+      "created_at": null
+    },
+    "joined": "Wed Oct 10 20:19:24 +0000 2018",
+    "avatar_url": "https://pbs.twimg.com/profile_images/1001/avatar_normal.jpg",
+    "banner_url": "https://pbs.twimg.com/profile_banners/1001/banner",
+    "website": null,
+    "raw_description": {
+      "text": "fixture bio https://t.co/abc123",
+      "facets": [
+        {
+          "type": "url",
+          "indices": [
+            11,
+            27
+          ],
+          "original": "https://t.co/abc123",
+          "replacement": "https://example.com/bio",
+          "display": "example.com/bio"
+        }
+      ]
+    }
+  }
+}
