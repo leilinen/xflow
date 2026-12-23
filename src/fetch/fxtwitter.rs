@@ -28,7 +28,10 @@ pub struct FxTwitterFetcher {
 
 impl FxTwitterFetcher {
     pub async fn new(config: &AppConfig, _pool: &PgPool) -> anyhow::Result<Self> {
+        // The public instance sits behind Cloudflare, which rejects requests
+        // without a User-Agent (HTTP 401); reqwest sends none by default.
         let client = reqwest::Client::builder()
+            .user_agent("xflow/0.1 (+https://github.com/leilinen/xflow)")
             .timeout(Duration::from_secs(
                 config.fetch.fxtwitter.timeout_seconds.max(1),
             ))
