@@ -306,10 +306,28 @@ fn status_to_tweet(status: &Value, source: &Source) -> Option<Tweet> {
     })
 }
 
+/// True when the status is a reply to another tweet.
+///
+/// Timeline polling uses `with_replies=1` (upstream #2850 workaround), so
+/// the stream includes the account's replies; those are dropped here and
+/// not delivered to Telegram. Single-tweet fetches (share) and comment
+/// views are unaffected — they address a known id directly.
+fn is_reply_status(status: &Value) -> bool {
+    status
+        .get("replying_to")
+        .map(|r| !r.is_null())
+        .unwrap_or(false)
+}
+
 fn statuses_to_tweets(statuses: &[Value], source: &Source) -> Vec<Tweet> {
     let mut seen = HashSet::new();
     let mut tweets = Vec::new();
     for status in statuses {
+        // Replies are fetched only as a side effect of the with_replies=1
+        // workaround; they are not delivered.
+        if is_reply_status(status) {
+            continue;
+        }
         if let Some(tweet) = status_to_tweet(status, source) {
             if seen.insert(tweet.tweet_id.clone()) {
                 tweets.push(tweet);
@@ -505,6 +523,11 @@ impl FxTwitterFetcher {
             pages += 1;
             let page_count_before = all_tweets.len();
             for status in &statuses {
+                // Backfill mirrors the timeline: replies are a side effect
+                // of with_replies=1 and are not collected.
+                if is_reply_status(status) {
+                    continue;
+                }
                 if let Some(tweet) = status_to_tweet(status, &source) {
                     if all_seen.insert(tweet.tweet_id.clone()) {
                         all_tweets.push(tweet);
@@ -692,7 +715,11 @@ mod tests {
         let statuses = timeline.get("results").unwrap().as_array().unwrap();
         let source = account_source("fixture_author");
         let tweets = statuses_to_tweets(statuses, &source);
-        assert_eq!(tweets.len(), statuses.len());
+        // The reply-status tweet (id ...05) is dropped: replies are a side
+        // effect of with_replies=1 and are not delivered.
+        let expected = statuses.len() - 1;
+        assert_eq!(tweets.len(), expected);
+        assert!(tweets.iter().all(|t| t.tweet_id != "2000000000000000005"));
         let plain = tweets
             .iter()
             .find(|t| t.tweet_id == "2000000000000000001")
