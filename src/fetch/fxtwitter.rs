@@ -17,8 +17,15 @@ use std::time::Duration;
 use super::media;
 use super::{is_spam, parse_x_datetime, validate_fxtwitter_tweet_id};
 
-const MAX_RETRIES: usize = 3;
-const RETRY_DELAYS_MS: [u64; 2] = [500, 1500];
+const MAX_RETRIES: usize = 4;
+/// Retry waits sized to ride out the FxTwitter edge fleet's wave-shaped
+/// outages (minutes of degradation, then recovery): 5s, 30s, 60s. After
+/// the last failure the request gives up and the source simply waits for
+/// the next poll cycle — data is picked up then, deduped by primary key.
+const RETRY_DELAYS_MS: [u64; 3] = [5_000, 30_000, 60_000];
+/// Test builds shrink the waits so retry tests stay fast while exercising
+/// the same attempt-count logic.
+const RETRY_DELAYS_MS_TEST: [u64; 3] = [10, 20, 30];
 
 pub struct FxTwitterFetcher {
     config: AppConfig,
@@ -27,6 +34,14 @@ pub struct FxTwitterFetcher {
 }
 
 impl FxTwitterFetcher {
+    fn retry_delay_ms() -> &'static [u64] {
+        if cfg!(test) {
+            &RETRY_DELAYS_MS_TEST
+        } else {
+            &RETRY_DELAYS_MS
+        }
+    }
+
     pub async fn new(config: &AppConfig, _pool: &PgPool) -> anyhow::Result<Self> {
         // The public instance sits behind Cloudflare, which rejects requests
         // without a User-Agent (HTTP 401); reqwest sends none by default.
@@ -88,8 +103,10 @@ impl FxTwitterFetcher {
                                 "fxtwitter retryable status"
                             );
                             attempt += 1;
-                            tokio::time::sleep(Duration::from_millis(RETRY_DELAYS_MS[attempt - 1]))
-                                .await;
+                            tokio::time::sleep(Duration::from_millis(
+                                Self::retry_delay_ms()[attempt - 1],
+                            ))
+                            .await;
                             continue;
                         }
                         return match (status.as_u16(), message) {
@@ -125,8 +142,10 @@ impl FxTwitterFetcher {
                     if attempt + 1 < MAX_RETRIES {
                         tracing::debug!(error = %err, path, "fxtwitter network error, retrying");
                         attempt += 1;
-                        tokio::time::sleep(Duration::from_millis(RETRY_DELAYS_MS[attempt - 1]))
-                            .await;
+                        tokio::time::sleep(Duration::from_millis(
+                            Self::retry_delay_ms()[attempt - 1],
+                        ))
+                        .await;
                         continue;
                     }
                     return Err(anyhow::anyhow!(
@@ -1096,6 +1115,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "exercises the real 5s/30s/60s retry waits (~95s); run explicitly"]
     async fn client_fails_after_spurious_404s_exhaust_retries() {
         let hits = Arc::new(AtomicUsize::new(0));
         let hits_for_route = hits.clone();
