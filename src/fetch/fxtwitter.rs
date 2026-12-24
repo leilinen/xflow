@@ -49,7 +49,14 @@ impl FxTwitterFetcher {
     }
 
     /// GET a JSON document with bounded retries on 429/5xx/network errors.
-    /// Other 4xx statuses fail immediately.
+    /// GET a JSON document with bounded retries on 429/5xx/network errors
+    /// and on 404s that carry no API message. The FxTwitter edge fleet
+    /// intermittently returns bare 404s (no "message" field) for accounts
+    /// that exist — a spurious "not found" from one edge node — while the
+    /// documented `{"code":404,"message":"User not found"}` shape is only
+    /// produced for accounts that genuinely do not exist. Bare 404s retry
+    /// like 5xx; message-carrying 404s fail immediately so `/add`
+    /// validation stays authoritative.
     async fn get_json(&self, path: &str) -> anyhow::Result<Value> {
         let url = format!("{}{}", self.base_url, path);
         let mut attempt = 0usize;
@@ -58,18 +65,9 @@ impl FxTwitterFetcher {
             match result {
                 Ok(response) => {
                     let status = response.status();
-                    let retryable = status == reqwest::StatusCode::TOO_MANY_REQUESTS
-                        || status.is_server_error();
-                    if retryable && attempt + 1 < MAX_RETRIES {
-                        tracing::debug!(status = %status, path, "fxtwitter retryable status");
-                        attempt += 1;
-                        tokio::time::sleep(Duration::from_millis(RETRY_DELAYS_MS[attempt - 1]))
-                            .await;
-                        continue;
-                    }
                     if !status.is_success() {
                         // Surface the API's message when present ({"code",
-                        // "message"}); some 404 bodies carry only "code".
+                        // "message"}); spurious 404 bodies carry only "code".
                         let body = response.text().await.unwrap_or_default();
                         let body_value: Option<Value> = serde_json::from_str(&body).ok();
                         let message = body_value
@@ -77,6 +75,23 @@ impl FxTwitterFetcher {
                             .and_then(|v| v.get("message"))
                             .and_then(Value::as_str)
                             .map(str::to_string);
+                        let spurious_404 = status.as_u16() == 404 && message.is_none();
+                        if (spurious_404
+                            || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                            || status.is_server_error())
+                            && attempt + 1 < MAX_RETRIES
+                        {
+                            tracing::debug!(
+                                status = %status,
+                                path,
+                                spurious_404,
+                                "fxtwitter retryable status"
+                            );
+                            attempt += 1;
+                            tokio::time::sleep(Duration::from_millis(RETRY_DELAYS_MS[attempt - 1]))
+                                .await;
+                            continue;
+                        }
                         return match (status.as_u16(), message) {
                             (404, Some(message)) => Err(anyhow::anyhow!(
                                 "FxTwitter request failed for {path}: {message}"
@@ -908,7 +923,10 @@ mod tests {
 
     type StubQuery = axum::extract::Query<std::collections::HashMap<String, String>>;
 
-    type StubResponse = Result<Json<Value>, axum::http::StatusCode>;
+    /// Every stub response carries BOTH status and body, so error stubs can
+    /// reproduce FxTwitter's `{"code":404,"message":...}` error shape with a
+    /// non-200 status (a plain `Err(StatusCode)` would drop the body).
+    type StubResponse = (axum::http::StatusCode, Json<Value>);
     type StubFuture = std::pin::Pin<Box<dyn std::future::Future<Output = StubResponse> + Send>>;
     type StubHandler = Arc<dyn Fn(Path<String>, StubQuery) -> StubFuture + Send + Sync>;
 
@@ -986,9 +1004,12 @@ mod tests {
                 let n = hits.fetch_add(1, Ordering::SeqCst);
                 if n == 0 {
                     // Live edge nodes answer 5xx with a code-500 body.
-                    Err::<Json<Value>, _>(axum::http::StatusCode::INTERNAL_SERVER_ERROR)
+                    (
+                        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({"code": 500})),
+                    )
                 } else {
-                    Ok(Json(fixture("profile")))
+                    (axum::http::StatusCode::OK, Json(fixture("profile")))
                 }
             }) as StubFuture
         }))
@@ -1000,14 +1021,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn client_does_not_retry_4xx() {
+    async fn client_does_not_retry_4xx_with_message() {
         let hits = Arc::new(AtomicUsize::new(0));
         let hits_for_route = hits.clone();
         let base = stub_server(stub_handler(move |_path, _query| {
             let hits = hits_for_route.clone();
             Box::pin(async move {
                 hits.fetch_add(1, Ordering::SeqCst);
-                Err::<Json<Value>, _>(axum::http::StatusCode::NOT_FOUND)
+                // A message-carrying 404 is authoritative: user truly absent.
+                (
+                    axum::http::StatusCode::NOT_FOUND,
+                    Json(json!({"code": 404, "message": "User not found"})),
+                )
             }) as StubFuture
         }))
         .await;
@@ -1016,14 +1041,97 @@ mod tests {
             .get_json("/2/profile/fixture_author")
             .await
             .unwrap_err();
-        assert!(err.to_string().contains("HTTP 404"), "{err}");
-        assert_eq!(hits.load(Ordering::SeqCst), 1, "4xx must not be retried");
+        assert!(err.to_string().contains("User not found"), "{err}");
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "message 404 must not retry");
+    }
+
+    #[tokio::test]
+    async fn client_does_not_retry_other_4xx() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_for_route = hits.clone();
+        let base = stub_server(stub_handler(move |_path, _query| {
+            let hits = hits_for_route.clone();
+            Box::pin(async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                (
+                    axum::http::StatusCode::BAD_REQUEST,
+                    Json(json!({"code": 400})),
+                )
+            }) as StubFuture
+        }))
+        .await;
+        let fetcher = stub_fetcher(base).await;
+        let err = fetcher
+            .get_json("/2/status/not-a-number")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("HTTP 400"), "{err}");
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "other 4xx must not retry");
+    }
+
+    #[tokio::test]
+    async fn client_retries_spurious_bare_404() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_for_route = hits.clone();
+        let base = stub_server(stub_handler(move |_path, _query| {
+            let hits = hits_for_route.clone();
+            Box::pin(async move {
+                let n = hits.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    // Edge fleet's spurious shape: 404, no "message" field.
+                    (
+                        axum::http::StatusCode::NOT_FOUND,
+                        Json(json!({"code": 404})),
+                    )
+                } else {
+                    (axum::http::StatusCode::OK, Json(fixture("profile")))
+                }
+            }) as StubFuture
+        }))
+        .await;
+        let fetcher = stub_fetcher(base).await;
+        let value = fetcher.get_json("/2/profile/fixture_author").await.unwrap();
+        assert_eq!(value.get("code").and_then(Value::as_i64), Some(200));
+        assert_eq!(hits.load(Ordering::SeqCst), 2, "bare 404 must be retried");
+    }
+
+    #[tokio::test]
+    async fn client_fails_after_spurious_404s_exhaust_retries() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_for_route = hits.clone();
+        let base = stub_server(stub_handler(move |_path, _query| {
+            let hits = hits_for_route.clone();
+            Box::pin(async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                (
+                    axum::http::StatusCode::NOT_FOUND,
+                    Json(json!({"code": 404})),
+                )
+            }) as StubFuture
+        }))
+        .await;
+        let fetcher = stub_fetcher(base).await;
+        let err = fetcher
+            .get_json("/2/profile/fixture_author")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("not found (HTTP 404)"), "{err}");
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            MAX_RETRIES,
+            "bare 404 retries exactly MAX_RETRIES times"
+        );
     }
 
     #[tokio::test]
     async fn client_surfaces_404_message() {
         let base = stub_server(stub_handler(move |_path, _query| {
-            Box::pin(async move { Ok(Json(fixture("error_user_not_found"))) }) as StubFuture
+            Box::pin(async move {
+                (
+                    axum::http::StatusCode::OK,
+                    Json(fixture("error_user_not_found")),
+                )
+            }) as StubFuture
         }))
         .await;
         let fetcher = stub_fetcher(base).await;
@@ -1049,13 +1157,13 @@ mod tests {
                     .unwrap()
                     .push(query.get("cursor").cloned().unwrap_or_default());
                 if query.get("cursor").is_none() {
-                    Ok(Json(json!({
+                    (axum::http::StatusCode::OK, Json(json!({
                         "code": 200,
                         "results": [{"type": "status", "id": "2100000000000000001", "text": "page one", "author": {"screen_name": "fixture_author", "name": "Fixture Author"}, "created_at": "Sun Dec 20 10:00:00 +0000 2026", "created_timestamp": 1797760800, "url": "https://x.com/fixture_author/status/2100000000000000001"}],
                         "cursor": {"top": "T", "bottom": "BOTTOM-1"}
                     })))
                 } else {
-                    Ok(Json(json!({
+                    (axum::http::StatusCode::OK, Json(json!({
                         "code": 200,
                         "results": [{"type": "status", "id": "2100000000000000002", "text": "page two", "author": {"screen_name": "fixture_author", "name": "Fixture Author"}, "created_at": "Sun Dec 20 09:00:00 +0000 2026", "created_timestamp": 1797757200, "url": "https://x.com/fixture_author/status/2100000000000000002"}],
                         "cursor": {"top": null, "bottom": null}
@@ -1090,7 +1198,7 @@ mod tests {
             Box::pin(async move {
                 // Profile probe must succeed so the existence check passes.
                 if path.ends_with("fixture_author") && query.get("count").is_none() {
-                    return Ok(Json(fixture("profile")));
+                    return (axum::http::StatusCode::OK, Json(fixture("profile")));
                 }
                 let count: usize = query.get("count").and_then(|c| c.parse().ok()).unwrap_or(0);
                 // Deliberately return more than requested (observed server
@@ -1108,9 +1216,10 @@ mod tests {
                         })
                     })
                     .collect();
-                Ok(Json(
-                    json!({"code": 200, "results": results, "cursor": {"bottom": null}}),
-                ))
+                (
+                    axum::http::StatusCode::OK,
+                    Json(json!({"code": 200, "results": results, "cursor": {"bottom": null}})),
+                )
             }) as StubFuture
         }))
         .await;
