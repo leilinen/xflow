@@ -353,13 +353,48 @@ fn is_reply_status(status: &Value) -> bool {
         .unwrap_or(false)
 }
 
+/// True when the timeline entry belongs to the polled account itself:
+/// the author is the source handle, or the entry is a repost BY the
+/// source handle (mapped author = reposter).
+///
+/// `with_replies=1` walks conversation threads, so it also returns
+/// standalone tweets from OTHER users that the account replied to. Those
+/// parents carry no `replying_to` marker, so an author check is the only
+/// reliable way to keep the timeline scoped to the source.
+fn belongs_to_source(status: &Value, handle: &str) -> bool {
+    let lower_handle = handle.to_ascii_lowercase();
+    if let Some(author) = status
+        .pointer("/author/screen_name")
+        .and_then(Value::as_str)
+    {
+        if author.eq_ignore_ascii_case(&lower_handle) {
+            return true;
+        }
+    }
+    match status.get("reposted_by") {
+        Some(reposted_by) if !reposted_by.is_null() => reposted_by
+            .get("screen_name")
+            .and_then(Value::as_str)
+            .map(|reposter| reposter.eq_ignore_ascii_case(&lower_handle))
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
 fn statuses_to_tweets(statuses: &[Value], source: &Source) -> Vec<Tweet> {
+    let handle = source.value.trim_start_matches('@');
     let mut seen = HashSet::new();
     let mut tweets = Vec::new();
     for status in statuses {
         // Replies are fetched only as a side effect of the with_replies=1
         // workaround; they are not delivered.
         if is_reply_status(status) {
+            continue;
+        }
+        // Conversation threads also include the OTHER side of each reply:
+        // standalone parent tweets authored by strangers. Only the polled
+        // account's own tweets and reposts are delivered.
+        if !belongs_to_source(status, handle) {
             continue;
         }
         if let Some(tweet) = status_to_tweet(status, source) {
@@ -557,9 +592,10 @@ impl FxTwitterFetcher {
             pages += 1;
             let page_count_before = all_tweets.len();
             for status in &statuses {
-                // Backfill mirrors the timeline: replies are a side effect
-                // of with_replies=1 and are not collected.
-                if is_reply_status(status) {
+                // Backfill mirrors the timeline: replies and the other side
+                // of reply conversations (strangers' parent tweets) are
+                // side effects of with_replies=1 and are not collected.
+                if is_reply_status(status) || !belongs_to_source(status, handle) {
                     continue;
                 }
                 if let Some(tweet) = status_to_tweet(status, &source) {
@@ -769,6 +805,62 @@ mod tests {
             "fxtwitter"
         );
         assert!(plain.raw.get("status").is_some());
+    }
+
+    #[test]
+    fn drops_foreign_author_standalone_tweets() {
+        // with_replies=1 walks reply conversations and returns the OTHER
+        // side: standalone tweets from users the account replied to. Those
+        // carry no replying_to marker but are not the source's tweets.
+        let foreign = json!({
+            "type": "status",
+            "id": "2099999999999999999",
+            "text": "stranger's standalone tweet",
+            "author": {"screen_name": "some_stranger", "name": "Stranger"},
+            "replying_to": null,
+            "reposted_by": null,
+            "created_at": "Sun Dec 20 12:00:00 +0000 2026",
+            "created_timestamp": 1797768000,
+            "url": "https://x.com/some_stranger/status/2099999999999999999"
+        });
+        let own = json!({
+            "type": "status",
+            "id": "2099999999999999998",
+            "text": "own tweet",
+            "author": {"screen_name": "Fixture_Author", "name": "Fixture Author"},
+            "replying_to": null,
+            "reposted_by": null,
+            "created_at": "Sun Dec 20 12:01:00 +0000 2026",
+            "created_timestamp": 1797768060,
+            "url": "https://x.com/Fixture_Author/status/2099999999999999998"
+        });
+        let source = account_source("fixture_author");
+        let tweets = statuses_to_tweets(&[foreign, own], &source);
+        assert_eq!(tweets.len(), 1, "only the account's own tweet survives");
+        assert_eq!(tweets[0].tweet_id, "2099999999999999998");
+        assert_eq!(tweets[0].author_username, "Fixture_Author");
+    }
+
+    #[test]
+    fn keeps_repost_by_source_handle_case_insensitive() {
+        // Repost mapping sets the row author to the reposter; the
+        // source-check must accept the repost via reposted_by even though
+        // the original author differs, and case-insensitively.
+        let repost = json!({
+            "type": "status",
+            "id": "2099999999999999997",
+            "text": "RT @someone_else: their tweet",
+            "author": {"screen_name": "someone_else", "name": "Someone Else"},
+            "replying_to": null,
+            "reposted_by": {"screen_name": "FIXTURE_AUTHOR", "name": "Fixture Author", "id": "1001"},
+            "created_at": "Sun Dec 20 12:02:00 +0000 2026",
+            "created_timestamp": 1797768120,
+            "url": "https://x.com/someone_else/status/2099999999999999997"
+        });
+        let source = account_source("fixture_author");
+        let tweets = statuses_to_tweets(&[repost], &source);
+        assert_eq!(tweets.len(), 1);
+        assert_eq!(tweets[0].author_username, "FIXTURE_AUTHOR");
     }
 
     #[test]
