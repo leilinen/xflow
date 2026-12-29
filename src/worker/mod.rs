@@ -58,6 +58,37 @@ pub fn adjust_interval(
     }
 }
 
+/// A source is alert-worthy once it has failed this many consecutive
+/// cycles. Single-cycle failures are FxTwitter's wave noise: the source
+/// recovers next cycle and missed tweets are picked up then.
+pub(crate) const ALERT_AFTER_CONSECUTIVE_FAILURES: u32 = 2;
+
+/// Update the per-source consecutive-failure streaks after one fetch
+/// cycle, returning the subset of this cycle's errors whose source has
+/// now failed enough cycles in a row to alert on. Sources that did not
+/// fail this cycle have their streaks cleared.
+pub(crate) fn debounce_fetch_alerts(
+    streaks: &mut std::collections::HashMap<String, u32>,
+    errors: &[pipeline::FetchSourceError],
+) -> Vec<pipeline::FetchSourceError> {
+    let failed_keys: std::collections::HashSet<String> = errors
+        .iter()
+        .map(|e| format!("{}:{}", e.source_type, e.source_value))
+        .collect();
+    for key in failed_keys.iter() {
+        *streaks.entry(key.clone()).or_insert(0) += 1;
+    }
+    streaks.retain(|key, _| failed_keys.contains(key));
+    errors
+        .iter()
+        .filter(|e| {
+            let key = format!("{}:{}", e.source_type, e.source_value);
+            streaks.get(&key).copied().unwrap_or(0) >= ALERT_AFTER_CONSECUTIVE_FAILURES
+        })
+        .cloned()
+        .collect()
+}
+
 pub async fn run_forever(config: AppConfig, pool: PgPool) -> anyhow::Result<()> {
     let shutdown = crate::shutdown::ShutdownToken::new();
     let mut shutdown_handle = shutdown.handle();
@@ -90,6 +121,13 @@ pub async fn run_forever(config: AppConfig, pool: PgPool) -> anyhow::Result<()> 
     let base_interval = config.fetch.interval_seconds;
     let mut current_interval = base_interval;
     let mut consecutive_successes: u32 = 0;
+    // Consecutive-failure counter per source key. FxTwitter's edge fleet
+    // fails in short waves (a source fails one cycle, recovers the next);
+    // alerting every failed cycle turned that into dozens of Telegram
+    // messages per day. Only a source failing 2+ cycles in a row warrants
+    // a user-visible alert.
+    let mut consecutive_failures: std::collections::HashMap<String, u32> =
+        std::collections::HashMap::new();
 
     loop {
         let cycle_result = tokio::select! {
@@ -115,9 +153,11 @@ pub async fn run_forever(config: AppConfig, pool: PgPool) -> anyhow::Result<()> 
                 );
                 current_interval = next;
                 consecutive_successes = successes;
-                if result.fetch.failed > 0 {
-                    if let Err(err) =
-                        telegram::send_fetch_alert(&config.telegram, &result.fetch.errors).await
+
+                let alerting =
+                    debounce_fetch_alerts(&mut consecutive_failures, &result.fetch.errors);
+                if !alerting.is_empty() {
+                    if let Err(err) = telegram::send_fetch_alert(&config.telegram, &alerting).await
                     {
                         tracing::warn!(?err, "failed to send fetch alert");
                     }
@@ -322,5 +362,75 @@ pub async fn send_daily_digest_once(
             .await?;
             Err(err)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::debounce_fetch_alerts;
+    use crate::worker::pipeline::FetchSourceError;
+
+    fn err(source: &str, message: &str) -> FetchSourceError {
+        FetchSourceError {
+            source_type: "account".to_string(),
+            source_value: source.to_string(),
+            message: message.to_string(),
+        }
+    }
+
+    #[test]
+    fn single_cycle_failure_does_not_alert() {
+        let mut streaks = std::collections::HashMap::new();
+        let alerting = debounce_fetch_alerts(&mut streaks, &[err("a", "HTTP 500")]);
+        assert!(alerting.is_empty(), "first failure must stay silent");
+    }
+
+    #[test]
+    fn second_consecutive_failure_alerts() {
+        let mut streaks = std::collections::HashMap::new();
+        debounce_fetch_alerts(&mut streaks, &[err("a", "HTTP 500")]);
+        let alerting = debounce_fetch_alerts(&mut streaks, &[err("a", "HTTP 500")]);
+        assert_eq!(alerting.len(), 1);
+        assert_eq!(alerting[0].source_value, "a");
+    }
+
+    #[test]
+    fn recovery_resets_streak() {
+        let mut streaks = std::collections::HashMap::new();
+        debounce_fetch_alerts(&mut streaks, &[err("a", "HTTP 500")]);
+        // a recovers this cycle; b fails instead
+        debounce_fetch_alerts(&mut streaks, &[err("b", "HTTP 404")]);
+        // a fails again — fresh streak, still silent
+        let alerting = debounce_fetch_alerts(&mut streaks, &[err("a", "HTTP 404")]);
+        assert!(alerting.is_empty(), "wave noise: a's streak was reset");
+        // b failed only in cycle 2; its streak was cleared when it did not
+        // fail in cycle 3, so this b failure is a fresh first strike.
+        let alerting = debounce_fetch_alerts(&mut streaks, &[err("b", "HTTP 404")]);
+        assert!(alerting.is_empty());
+        // b now on its second consecutive failure alerts
+        let alerting = debounce_fetch_alerts(&mut streaks, &[err("b", "HTTP 404")]);
+        assert_eq!(alerting.len(), 1);
+        assert_eq!(alerting[0].source_value, "b");
+    }
+
+    #[test]
+    fn clean_cycle_clears_all_streaks() {
+        let mut streaks = std::collections::HashMap::new();
+        debounce_fetch_alerts(&mut streaks, &[err("a", "HTTP 500")]);
+        debounce_fetch_alerts(&mut streaks, &[]);
+        let alerting = debounce_fetch_alerts(&mut streaks, &[err("a", "HTTP 500")]);
+        assert!(alerting.is_empty());
+    }
+
+    #[test]
+    fn persistent_failure_keeps_alerting_each_cycle() {
+        // A genuinely broken source keeps alerting every cycle past the
+        // threshold so it is never silently swallowed.
+        let mut streaks = std::collections::HashMap::new();
+        debounce_fetch_alerts(&mut streaks, &[err("a", "HTTP 500")]);
+        let first = debounce_fetch_alerts(&mut streaks, &[err("a", "HTTP 500")]);
+        assert_eq!(first.len(), 1);
+        let second = debounce_fetch_alerts(&mut streaks, &[err("a", "HTTP 500")]);
+        assert_eq!(second.len(), 1, "ongoing failures keep alerting");
     }
 }
